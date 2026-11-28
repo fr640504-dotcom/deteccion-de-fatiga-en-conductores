@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 .idea/
 examples/video_example.mp4
+realtime_server/node_modules/
+alerts/

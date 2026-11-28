@@ -1,0 +1,14 @@
+{
+  "name": "driver-fatigue-realtime-server",
+  "version": "1.0.0",
+  "description": "Real-time Express.js and Socket.IO telemetry server for driver fatigue detection",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

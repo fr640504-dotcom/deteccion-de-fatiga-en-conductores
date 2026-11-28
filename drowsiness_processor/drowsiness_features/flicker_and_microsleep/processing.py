@@ -30,10 +30,14 @@ class FlickerDetection(Detector):
 
 class MicroSleepDetection(Detector):
     def __init__(self):
-        self.start_time: float = 0
-        self.end_time: float = 0
+        self.start_time: float = 0.0
+        self.end_time: float = 0.0
+        self.last_seen_time: float = 0.0
         self.flag: bool = False
+        self.counted: bool = False
         self.close_eyes: bool = False
+        self.min_duration: float = 1.5
+        self.grace_period: float = 0.25
 
     def closed_eyes(self, eyes_distance: dict) -> bool:
         right_eyelid_upper = eyes_distance['right_upper_eyelid_distance']
@@ -48,17 +52,23 @@ class MicroSleepDetection(Detector):
         return self.close_eyes
 
     def detect(self, is_eyes_closed: bool) -> Tuple[bool, float]:
-        if is_eyes_closed and not self.flag:
-            self.start_time = time.time()
-            self.flag = True
-        elif not is_eyes_closed and self.flag:
-            self.end_time = time.time()
-            flicker_duration = round(self.end_time - self.start_time, 0)
-            self.flag = False
-            if flicker_duration >= 2:
-                self.start_time = 0
-                self.end_time = 0
-                return True, flicker_duration
+        now = time.time()
+        if is_eyes_closed:
+            self.last_seen_time = now
+            if not self.flag:
+                self.start_time = now
+                self.flag = True
+                self.counted = False
+            elif not self.counted:
+                elapsed = now - self.start_time
+                if elapsed >= self.min_duration:
+                    self.counted = True
+                    return True, round(elapsed, 2)
+        elif self.flag:
+            if (now - self.last_seen_time) >= self.grace_period:
+                self.flag = False
+                self.counted = False
+                self.start_time = 0.0
         return False, 0.0
 
 
@@ -136,9 +146,6 @@ class FlickerEstimator(DrowsinessProcessor):
         self.start_report = time.time()
 
     def process(self, eyes_distance: dict):
-        current_time = time.time()
-        elapsed_time = round(current_time - self.start_report, 0)
-
         is_flicker = self.flicker_detector.detect(eyes_distance)
         if is_flicker:
             self.flicker_counter.increment()
@@ -148,30 +155,14 @@ class FlickerEstimator(DrowsinessProcessor):
         if is_micro_sleep:
             self.micro_sleep_counter.increment(duration_micro_sleep)
 
-        micro_sleep = self.micro_sleep_counter.micro_sleep_count
-
-        if elapsed_time >= 60:
-            flicker_data = {
-                "flicker_count": self.flicker_counter.flicker_count,
-                "elapsed_time": elapsed_time,
-                "flicker_report": True,
-                "micro_sleep_report": False,
-            }
-            self.flicker_counter.reset()
-            self.start_report = current_time
-            return self.flicker_report_generator.generate_report(flicker_data)
-
-        if is_micro_sleep:
-            micro_sleep_data = {
-                "micro_sleep_count": self.micro_sleep_counter.micro_sleep_count,
-                "micro_sleep_durations": self.micro_sleep_counter.get_durations(),
-                "micro_sleep_report": True,
-                "flicker_report": False
-            }
-            return self.micro_sleep_report_generator.generate_report(micro_sleep_data)
-
         return {
-            'flicker_count': f'Counting flickers... {60 - elapsed_time} seconds remaining.',
-            'flicker_report': False,
-            'micro_sleep_report': False
+            'flicker_count': self.flicker_counter.flicker_count,
+            'flicker_report': is_flicker,
+            'flicker_event': is_flicker,
+            'eyes_closed': closed_eyes,
+            'micro_sleep_count': self.micro_sleep_counter.micro_sleep_count,
+            'micro_sleep_durations': self.micro_sleep_counter.get_durations(),
+            'micro_sleep_report': is_micro_sleep,
+            'micro_sleep_event': is_micro_sleep,
+            'micro_sleep_event_duration': duration_micro_sleep,
         }

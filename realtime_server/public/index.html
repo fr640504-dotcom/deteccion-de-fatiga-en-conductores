@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor en Tiempo Real — Detección de Somnolencia</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+      --warn: #eab308;
+      --alert: #ef4444;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px;
+    }
+    .container { max-width: 1120px; margin: 0 auto; display: grid; gap: 20px; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 22px;
+    }
+    h1 { font-size: 1.25rem; font-weight: 700; }
+    .subtitle { color: var(--muted); font-size: 0.875rem; margin-top: 2px; }
+    .badges { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: #0f172a;
+      border: 1px solid var(--border);
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .dot.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+    .dot.alert { background: var(--alert); box-shadow: 0 0 8px var(--alert); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+    .card.active-warn { border-color: var(--warn); }
+    .card.active-alert { border-color: var(--alert); }
+    .card-title { font-size: 0.9rem; color: var(--muted); font-weight: 600; }
+    .card-value { font-size: 2.2rem; font-weight: 800; line-height: 1; }
+    .pill {
+      align-self: flex-start;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.12);
+      color: var(--muted);
+    }
+    .pill.warn { background: rgba(234, 179, 8, 0.18); color: #fde047; }
+    .pill.alert { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    .pill.ok { background: rgba(34, 197, 94, 0.16); color: #86efac; }
+
+    .events-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .events-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    button {
+      background: #334155;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #475569; }
+    .events-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+    .event-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+    }
+    .event-item.alert { border-left-color: var(--alert); }
+    .event-item.warn { border-left-color: var(--warn); }
+    .event-meta { color: var(--muted); font-size: 0.8rem; }
+    .empty { color: var(--muted); font-size: 0.9rem; padding: 12px 0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Monitor de Somnolencia en Tiempo Real</h1>
+        <div class="subtitle" id="last-updated">Esperando telemetría del backend...</div>
+      </div>
+      <div class="badges">
+        <span class="badge"><span class="dot" id="socket-dot"></span><span id="socket-status">Conectando Socket.IO...</span></span>
+        <span class="badge"><span class="dot" id="face-dot"></span><span id="face-status">Sin rostro</span></span>
+      </div>
+    </header>
+
+    <section class="grid">
+      <article class="card" id="card-parpadeo">
+        <span class="card-title">Parpadeos</span>
+        <span class="card-value" id="val-parpadeo">0</span>
+        <span class="pill ok" id="state-parpadeo">Ojos abiertos</span>
+      </article>
+
+      <article class="card" id="card-mano1">
+        <span class="card-title">Frotar ojo (1ra mano)</span>
+        <span class="card-value" id="val-mano1">0</span>
+        <span class="pill" id="state-mano1">Inactivo</span>
+      </article>
+
+      <article class="card" id="card-mano2">
+        <span class="card-title">Frotar ojo (2da mano)</span>
+        <span class="card-value" id="val-mano2">0</span>
+        <span class="pill" id="state-mano2">Inactivo</span>
+      </article>
+
+      <article class="card" id="card-bostezo">
+        <span class="card-title">Bostezos</span>
+        <span class="card-value" id="val-bostezo">0</span>
+        <span class="pill" id="state-bostezo">Boca cerrada</span>
+      </article>
+
+      <article class="card" id="card-microsueno">
+        <span class="card-title">Microsueños</span>
+        <span class="card-value" id="val-microsueno">0</span>
+        <span class="pill ok" id="state-microsueno">Normal</span>
+      </article>
+
+      <article class="card" id="card-cabeceo">
+        <span class="card-title">Cabeceos</span>
+        <span class="card-value" id="val-cabeceo">0</span>
+        <span class="pill ok" id="state-cabeceo">Postura normal</span>
+      </article>
+    </section>
+
+    <section class="events-panel">
+      <div class="events-header">
+        <h2>Eventos en tiempo real</h2>
+        <button id="clear-btn" type="button">Limpiar eventos</button>
+      </div>
+      <ul class="events-list" id="events-list">
+        <li class="empty">Aún no se registran eventos.</li>
+      </ul>
+    </section>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+
+    const socketDot = document.getElementById('socket-dot');
+    const socketStatus = document.getElementById('socket-status');
+    const faceDot = document.getElementById('face-dot');
+    const faceStatus = document.getElementById('face-status');
+    const lastUpdated = document.getElementById('last-updated');
+    const eventsList = document.getElementById('events-list');
+    const clearBtn = document.getElementById('clear-btn');
+
+    let eventBuffer = [];
+
+    function setPill(el, text, level) {
+      el.textContent = text;
+      el.className = 'pill' + (level ? ' ' + level : '');
+    }
+
+    function setCardLevel(cardId, level) {
+      const card = document.getElementById(cardId);
+      card.className = 'card' + (level ? ' active-' + level : '');
+    }
+
+    function renderState(data) {
+      if (!data || !data.metricas) return;
+
+      if (data.timestamp) {
+        const dt = new Date(data.timestamp);
+        lastUpdated.textContent = 'Última actualización: ' + dt.toLocaleTimeString();
+      }
+
+      if (data.rostro_detectado) {
+        faceDot.className = 'dot ok';
+        faceStatus.textContent = 'Rostro detectado';
+      } else {
+        faceDot.className = 'dot warn';
+        faceStatus.textContent = 'Sin rostro';
+      }
+
+      const m = data.metricas;
+
+      const parpadeo = m.parpadeo || {};
+      document.getElementById('val-parpadeo').textContent = parpadeo.conteo ?? 0;
+      if (parpadeo.ojos_cerrados) {
+        setPill(document.getElementById('state-parpadeo'), 'Ojos cerrados', 'warn');
+        setCardLevel('card-parpadeo', 'warn');
+      } else {
+        setPill(document.getElementById('state-parpadeo'), 'Ojos abiertos', 'ok');
+        setCardLevel('card-parpadeo', '');
+      }
+
+      const mano1 = m.frotar_ojo_mano_1 || {};
+      document.getElementById('val-mano1').textContent = mano1.conteo ?? 0;
+      if (mano1.activo) {
+        const lado = mano1.lado === 'right' ? ' (ojo der.)' : mano1.lado === 'left' ? ' (ojo izq.)' : '';
+        setPill(document.getElementById('state-mano1'), 'Frotando' + lado, 'warn');
+        setCardLevel('card-mano1', 'warn');
+      } else {
+        setPill(document.getElementById('state-mano1'), 'Inactivo', '');
+        setCardLevel('card-mano1', '');
+      }
+
+      const mano2 = m.frotar_ojo_mano_2 || {};
+      document.getElementById('val-mano2').textContent = mano2.conteo ?? 0;
+      if (mano2.activo) {
+        const lado = mano2.lado === 'right' ? ' (ojo der.)' : mano2.lado === 'left' ? ' (ojo izq.)' : '';
+        setPill(document.getElementById('state-mano2'), 'Frotando' + lado, 'warn');
+        setCardLevel('card-mano2', 'warn');
+      } else {
+        setPill(document.getElementById('state-mano2'), 'Inactivo', '');
+        setCardLevel('card-mano2', '');
+      }
+
+      const bostezo = m.bostezo || {};
+      document.getElementById('val-bostezo').textContent = bostezo.conteo ?? 0;
+      if (bostezo.boca_abierta) {
+        setPill(document.getElementById('state-bostezo'), 'Boca abierta', 'warn');
+        setCardLevel('card-bostezo', 'warn');
+      } else {
+        setPill(document.getElementById('state-bostezo'), 'Boca cerrada', '');
+        setCardLevel('card-bostezo', '');
+      }
+
+      const micro = m.microsueno || {};
+      document.getElementById('val-microsueno').textContent = micro.conteo ?? 0;
+      if (micro.alerta) {
+        setPill(document.getElementById('state-microsueno'), 'Alerta activa', 'alert');
+        setCardLevel('card-microsueno', 'alert');
+      } else {
+        setPill(document.getElementById('state-microsueno'), 'Normal', 'ok');
+        setCardLevel('card-microsueno', '');
+      }
+
+      const cabeceo = m.cabeceo || {};
+      document.getElementById('val-cabeceo').textContent = cabeceo.conteo ?? 0;
+      if (cabeceo.alerta) {
+        setPill(document.getElementById('state-cabeceo'), 'Alerta activa', 'alert');
+        setCardLevel('card-cabeceo', 'alert');
+      } else if (cabeceo.cabeza_abajo) {
+        setPill(document.getElementById('state-cabeceo'), 'Cabeza abajo', 'warn');
+        setCardLevel('card-cabeceo', 'warn');
+      } else {
+        setPill(document.getElementById('state-cabeceo'), 'Postura normal', 'ok');
+        setCardLevel('card-cabeceo', '');
+      }
+    }
+
+    function renderEvents() {
+      if (!eventBuffer.length) {
+        eventsList.innerHTML = '<li class="empty">Aún no se registran eventos.</li>';
+        return;
+      }
+
+      eventsList.innerHTML = '';
+      for (const ev of eventBuffer) {
+        const li = document.createElement('li');
+        const isAlert = ev.tipo === 'microsueno' || ev.tipo === 'cabeceo';
+        const isWarn = ev.tipo === 'bostezo' || ev.tipo === 'frotar_ojo_mano_1' || ev.tipo === 'frotar_ojo_mano_2';
+        li.className = 'event-item' + (isAlert ? ' alert' : isWarn ? ' warn' : '');
+
+        const left = document.createElement('div');
+        const durText = ev.duracion ? ` · ${ev.duracion} seg` : '';
+        left.innerHTML = `<strong>${ev.mensaje || ev.tipo}</strong> <span class="event-meta">(#${ev.conteo ?? '-'}${durText})</span>`;
+
+        const right = document.createElement('span');
+        right.className = 'event-meta';
+        right.textContent = ev.timestamp ? new Date(ev.timestamp).toLocaleTimeString() : '';
+
+        li.appendChild(left);
+        li.appendChild(right);
+        eventsList.appendChild(li);
+      }
+    }
+
+    socket.on('connect', () => {
+      socketDot.className = 'dot ok';
+      socketStatus.textContent = 'Socket.IO conectado';
+    });
+
+    socket.on('disconnect', () => {
+      socketDot.className = 'dot alert';
+      socketStatus.textContent = 'Socket.IO desconectado';
+    });
+
+    socket.on('drowsiness:state', renderState);
+
+    socket.on('drowsiness:history', (history) => {
+      eventBuffer = Array.isArray(history) ? history.slice(0, 50) : [];
+      renderEvents();
+    });
+
+    socket.on('drowsiness:event', (event) => {
+      eventBuffer.unshift(event);
+      if (eventBuffer.length > 50) {
+        eventBuffer = eventBuffer.slice(0, 50);
+      }
+      renderEvents();
+    });
+
+    clearBtn.addEventListener('click', () => {
+      socket.emit('drowsiness:clear_events');
+    });
+  </script>
+</body>
+</html>

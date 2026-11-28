@@ -36,6 +36,14 @@ class ReportVisualizer:
             'flicker': 20,
             'yawn': 10
         }
+        self.feature_labels = {
+            'eye_rub_first_hand': 'frotar ojo (1ra mano)',
+            'eye_rub_second_hand': 'frotar ojo (2da mano)',
+            'flicker': 'parpadeo',
+            'micro_sleep': 'microsueno',
+            'pitch': 'cabeceo',
+            'yawn': 'bostezo',
+        }
 
         self.initial_position: int = 20
         self.spacing: int = 80
@@ -58,147 +66,49 @@ class ReportVisualizer:
     def draw_report_text(self, sketch: np.ndarray, text: str, position: Tuple[int, int], color: Tuple[int, int, int]):
         cv2.putText(sketch, text, position, cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 1)
 
-    def draw_warnings_general(self, sketch: np.ndarray, feature: str):
-        position = self.coordinates[feature]
-        color = self.get_color('waiting')
-        if feature == 'micro_sleep' or feature == 'pitch':
-            if feature == 'micro_sleep':
-                self.draw_report_text(sketch,
-                                      f"evaluating: {feature.replace('_', ' ')}: stay alert",
-                                      position, color)
-
-            if feature == 'pitch':
-                self.draw_report_text(sketch,
-                                      f"evaluating: {feature.replace('_', ' ')}: stay alert",
-                                      position, color)
-        else:
-            current_time = time.time()
-            start_time_feature = self.times[feature]
-            elapsed_time = round(current_time - start_time_feature, 0)
-
-            if feature == 'eye_rub_first_hand' or feature == 'eye_rub_second_hand':
-                self.draw_report_text(sketch,
-                                      f"counting: {feature.replace('_', ' ')}: {300 - elapsed_time} seconds remaining",
-                                      position, color)
-
-            if feature == 'flicker':
-                self.draw_report_text(sketch,
-                                      f"counting: {feature.replace('_', ' ')}: {60 - elapsed_time} seconds remaining",
-                                      position, color)
-
-            if feature == 'yawn':
-                self.draw_report_text(sketch,
-                                      f"counting: {feature.replace('_', ' ')}: {180 - elapsed_time} seconds remaining",
-                                      position, color)
-
-    def draw_warnings_report(self, sketch: np.ndarray, feature: str):
-        position = self.coordinates[feature]
-        feature_count = self.visualize_reports[feature]['count']
-        warning_threshold = self.warnings[feature]
-
-        if feature == 'micro_sleep' or feature == 'pitch':
-            if feature_count >= warning_threshold:
-                color = self.get_color('alarm')
-        else:
-            if feature_count > warning_threshold:
-                color = self.get_color('warning')
-            else:
-                color = self.get_color('normal')
-
-        self.draw_report_text(sketch, f"{feature.replace('_', ' ')} {feature}: {feature_count}", position, color)
-
-        if feature == 'flicker':
-            text = f"{feature.replace('_', ' ')} {feature}: {feature_count}"
-            text_size, _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
-            text_width, text_height = text_size
-            top_left = (position[0] - 10, position[1] - 20)
-            bottom_right = (position[0] + text_width + 20, position[1] + text_height + 20)
-            self.draw_rectangle(sketch, top_left, bottom_right, color)
-            self.update_coordinates(feature, (10, bottom_right[1]))
-
-        if feature != 'flicker':
-            feature_durations = self.visualize_reports[feature]['durations']
-
-            y_offset = position[1] + 30
-            for i, duration in enumerate(feature_durations):
-                self.draw_report_text(sketch, f"#{i + 1}: {duration} sec", (position[0], y_offset), color)
-                y_offset += 20
-
-                text = f"#{i + 1}: {duration} sec"
-
-                text_size, _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
-                text_width, text_height = text_size
-                top_left = (position[0] - 10, position[1] - 20)
-                bottom_right = (position[0] + text_width + 20, position[1] + text_height + 20 * (len(feature_durations) + 1))
-                self.draw_rectangle(sketch, top_left, bottom_right, color)
-                self.update_coordinates(feature, (10, bottom_right[1]))
-
-    def update_coordinates(self, feature: str, new_coordinates: tuple[int, int]):
-        keys = list(self.coordinates.keys())
-        coordinates = list(self.coordinates.values())
-        position = keys.index(feature)
-        x, y = new_coordinates
-        y = y + self.margin
-        if position == 5:
-            pass
-        else:
-            coordinates[position+1] = (x, y)
-            self.coordinates = dict(zip(keys, coordinates))
-
-    def update_report(self, feature: str, data: dict):
-        base_feature = feature.replace('_first_hand', '').replace('_second_hand', '')
-        report = data[f'{base_feature}_report']
-
-        if report:
-            counter = data[f'{base_feature}_count']
-            self.visualize_reports[feature]['report'] = report
-            self.visualize_reports[feature]['count'] = counter
-
-        if feature != 'flicker':
-            if report:
-                durations = data[f'{base_feature}_durations']
-                self.visualize_reports[feature]['durations'] = durations
+    def draw_realtime_line(self, sketch: np.ndarray, feature: str, count: int, status_tag: str,
+                           position: Tuple[int, int], color: Tuple[int, int, int]):
+        label = self.feature_labels.get(feature, feature.replace('_', ' '))
+        text = f"{label}: {count}{status_tag}"
+        self.draw_report_text(sketch, text, position, color)
 
     def visualize_all_reports(self, sketch: np.ndarray, report_data: dict):
-        # first hand
-        self.update_report('eye_rub_first_hand', report_data['eye_rub_first_hand'])
-        if self.visualize_reports['eye_rub_first_hand']['report']:
-            self.draw_warnings_report(sketch, 'eye_rub_first_hand')
-        else:
-            self.draw_warnings_general(sketch, 'eye_rub_first_hand')
+        er1 = report_data.get('eye_rub_first_hand') or {}
+        er2 = report_data.get('eye_rub_second_hand') or {}
+        fm = report_data.get('flicker_and_micro_sleep') or {}
+        pitch = report_data.get('pitch') or {}
+        yawn = report_data.get('yawn') or {}
 
-        # second hand
-        self.update_report('eye_rub_second_hand', report_data['eye_rub_second_hand'])
-        if self.visualize_reports['eye_rub_second_hand']['report']:
-            self.draw_warnings_report(sketch, 'eye_rub_second_hand')
-        else:
-            self.draw_warnings_general(sketch, 'eye_rub_second_hand')
+        er1_count = er1.get('eye_rub_count', 0)
+        er1_active = bool(er1.get('eye_rub_active', False))
+        er1_color = self.get_color('warning' if (er1_active or er1_count > self.warnings['eye_rub_first_hand']) else 'normal')
+        self.draw_realtime_line(sketch, 'eye_rub_first_hand', er1_count, ' [ACTIVO]' if er1_active else '', (10, 30), er1_color)
 
-        # flicker
-        self.update_report('flicker', report_data['flicker_and_micro_sleep'])
-        if self.visualize_reports['flicker']['report']:
-            self.draw_warnings_report(sketch, 'flicker')
-        else:
-            self.draw_warnings_general(sketch, 'flicker')
+        er2_count = er2.get('eye_rub_count', 0)
+        er2_active = bool(er2.get('eye_rub_active', False))
+        er2_color = self.get_color('warning' if (er2_active or er2_count > self.warnings['eye_rub_second_hand']) else 'normal')
+        self.draw_realtime_line(sketch, 'eye_rub_second_hand', er2_count, ' [ACTIVO]' if er2_active else '', (10, 80), er2_color)
 
-        # micro sleep
-        self.update_report('micro_sleep', report_data['flicker_and_micro_sleep'])
-        if self.visualize_reports['micro_sleep']['report']:
-            self.draw_warnings_report(sketch, 'micro_sleep')
-        else:
-            self.draw_warnings_general(sketch, 'micro_sleep')
+        flicker_count = fm.get('flicker_count', 0)
+        eyes_closed = bool(fm.get('eyes_closed', False))
+        flicker_color = self.get_color('warning' if (eyes_closed or flicker_count > self.warnings['flicker']) else 'normal')
+        self.draw_realtime_line(sketch, 'flicker', flicker_count, ' [OJOS CERRADOS]' if eyes_closed else '', (10, 130), flicker_color)
 
-        # pitch
-        self.update_report('pitch', report_data['pitch'])
-        if self.visualize_reports['pitch']['report']:
-            self.draw_warnings_report(sketch, 'pitch')
-        else:
-            self.draw_warnings_general(sketch, 'pitch')
+        ms_count = fm.get('micro_sleep_count', 0)
+        ms_alarm = ms_count >= self.warnings['micro_sleep']
+        ms_color = self.get_color('alarm' if ms_alarm else 'normal')
+        self.draw_realtime_line(sketch, 'micro_sleep', ms_count, ' [ALERTA]' if ms_alarm else '', (10, 180), ms_color)
 
-        # yawn
-        self.update_report('yawn', report_data['yawn'])
-        if self.visualize_reports['yawn']['report']:
-            self.draw_warnings_report(sketch, 'yawn')
-        else:
-            self.draw_warnings_general(sketch, 'yawn')
+        pitch_count = pitch.get('pitch_count', 0)
+        head_down = bool(pitch.get('head_down', False))
+        pitch_alarm = pitch_count >= self.warnings['pitch']
+        pitch_tag = ' [CABEZA ABAJO]' if head_down else (' [ALERTA]' if pitch_alarm else '')
+        pitch_color = self.get_color('alarm' if pitch_alarm else ('warning' if head_down else 'normal'))
+        self.draw_realtime_line(sketch, 'pitch', pitch_count, pitch_tag, (10, 230), pitch_color)
+
+        yawn_count = yawn.get('yawn_count', 0)
+        mouth_open = bool(yawn.get('mouth_open', False))
+        yawn_color = self.get_color('warning' if (mouth_open or yawn_count > self.warnings['yawn']) else 'normal')
+        self.draw_realtime_line(sketch, 'yawn', yawn_count, ' [BOCA ABIERTA]' if mouth_open else '', (10, 280), yawn_color)
+
         return sketch

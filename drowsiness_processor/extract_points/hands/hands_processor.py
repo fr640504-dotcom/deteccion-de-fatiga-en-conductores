@@ -5,17 +5,19 @@ from typing import Tuple, Any, List, Dict
 
 
 class HandsInference:
-    def __init__(self, min_detection_confidence=0.6, min_tracking_confidence=0.6):
+    def __init__(self, min_detection_confidence=0.5, min_tracking_confidence=0.5):
         self.hands = mp.solutions.hands.Hands(
             static_image_mode=False,
             max_num_hands=2,
-            model_complexity=1,
+            model_complexity=0,
             min_detection_confidence=min_detection_confidence,
             min_tracking_confidence=min_tracking_confidence
         )
 
-    def process(self, image: np.ndarray) -> Tuple[bool, Any]:
-        rgb_image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+    def process(self, image: np.ndarray, rgb_image: np.ndarray = None) -> Tuple[bool, Any]:
+        if rgb_image is None:
+            rgb_image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+            rgb_image.flags.writeable = False
         hands = self.hands.process(rgb_image)
         return bool(hands.multi_hand_landmarks), hands
 
@@ -77,8 +79,9 @@ class HandsProcessor:
             'second_hand': {'distances': []},
         }
 
-    def process(self, hand_image: np.ndarray, sketch_image: np.ndarray, draw: bool = False) -> Tuple[dict, bool, np.ndarray]:
-        success, hands_info = self.inference.process(hand_image)
+    def process(self, hand_image: np.ndarray, sketch_image: np.ndarray, draw: bool = False,
+                rgb_image: np.ndarray = None) -> Tuple[dict, bool, np.ndarray]:
+        success, hands_info = self.inference.process(hand_image, rgb_image=rgb_image)
         if not success:
             return self.points, success, sketch_image
 

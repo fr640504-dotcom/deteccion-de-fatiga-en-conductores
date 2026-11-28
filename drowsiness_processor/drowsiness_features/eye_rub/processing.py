@@ -12,29 +12,39 @@ class Detector(ABC):
 
 class EyeRubDetection(Detector):
     def __init__(self):
-        self.start_time: float = 0
-        self.end_time: float = 0
+        self.start_time: float = 0.0
+        self.end_time: float = 0.0
+        self.last_seen_time: float = 0.0
         self.flag: bool = False
+        self.counted: bool = False
         self.eye_rub: bool = False
+        self.min_duration: float = 0.6
+        self.grace_period: float = 0.35
 
     def check_eye_rub(self, eye_distance: dict) -> bool:
         distances = [eye_distance.get(finger, float('inf')) for finger in
                      ['thumb', 'index_finger', 'middle_finger', 'ring_finger', 'little_finger']]
-        self.eye_rub = any(distance < 40 for distance in distances)
+        self.eye_rub = any(distance < 45 for distance in distances)
         return self.eye_rub
 
     def detect(self, eye_rub: bool) -> Tuple[bool, float]:
-        if eye_rub and not self.flag:
-            self.start_time = time.time()
-            self.flag = True
-        elif not eye_rub and self.flag:
-            self.end_time = time.time()
-            eye_rub_duration = round(self.end_time - self.start_time, 0)
-            self.flag = False
-            if eye_rub_duration > 1:
-                self.start_time = 0
-                self.end_time = 0
-                return True, eye_rub_duration
+        now = time.time()
+        if eye_rub:
+            self.last_seen_time = now
+            if not self.flag:
+                self.start_time = now
+                self.flag = True
+                self.counted = False
+            elif not self.counted:
+                elapsed = now - self.start_time
+                if elapsed >= self.min_duration:
+                    self.counted = True
+                    return True, round(elapsed, 2)
+        elif self.flag:
+            if (now - self.last_seen_time) >= self.grace_period:
+                self.flag = False
+                self.counted = False
+                self.start_time = 0.0
         return False, 0.0
 
 
@@ -85,9 +95,6 @@ class EyeRubEstimator(DrowsinessProcessor):
         self.start_report = time.time()
 
     def process(self, hands_points: dict):
-        current_time = time.time()
-        elapsed_time = round(current_time - self.start_report, 0)
-
         eye_rub_right = self.eye_rub_detection_right.check_eye_rub(hands_points.get('hand_to_right_eye', {}))
         eye_rub_left = self.eye_rub_detection_left.check_eye_rub(hands_points.get('hand_to_left_eye', {}))
 
@@ -99,19 +106,22 @@ class EyeRubEstimator(DrowsinessProcessor):
         if is_eye_rub_left:
             self.eye_rub_counter_left.increment(duration_eye_rub_left, 'left')
 
-        if elapsed_time >= 300:
-            eye_rub_data = {
-                "eye_rub_count": self.eye_rub_counter_right.eye_rub_count + self.eye_rub_counter_left.eye_rub_count,
-                "eye_rub_durations": self.eye_rub_counter_right.get_durations() + self.eye_rub_counter_left.get_durations(),
-                "elapsed_time": elapsed_time,
-                "eye_rub_report": True
-            }
-            self.eye_rub_counter_right.reset()
-            self.eye_rub_counter_left.reset()
-            self.start_report = current_time
-            return self.eye_rub_report_generator.generate_report(eye_rub_data)
+        eye_rub_event = is_eye_rub_right or is_eye_rub_left
+        if eye_rub_right and eye_rub_left:
+            eye_rub_side = 'both'
+        elif eye_rub_right:
+            eye_rub_side = 'right'
+        elif eye_rub_left:
+            eye_rub_side = 'left'
+        else:
+            eye_rub_side = None
 
         return {
-            'report_message': f'Counting eye rubs... {300 - elapsed_time} seconds remaining.',
-            'eye_rub_report': False,
+            'eye_rub_count': self.eye_rub_counter_right.eye_rub_count + self.eye_rub_counter_left.eye_rub_count,
+            'eye_rub_durations': self.eye_rub_counter_right.get_durations() + self.eye_rub_counter_left.get_durations(),
+            'eye_rub_report': eye_rub_event,
+            'eye_rub_active': eye_rub_right or eye_rub_left,
+            'eye_rub_side': eye_rub_side,
+            'eye_rub_event': eye_rub_event,
+            'eye_rub_event_duration': max(duration_eye_rub_right, duration_eye_rub_left),
         }

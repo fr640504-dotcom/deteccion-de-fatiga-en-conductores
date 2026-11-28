@@ -12,11 +12,15 @@ class Detector(ABC):
 
 class PitchDetection(Detector):
     def __init__(self):
-        self.start_time: float = 0
-        self.end_time: float = 0
+        self.start_time: float = 0.0
+        self.end_time: float = 0.0
+        self.last_seen_time: float = 0.0
         self.flag: bool = False
+        self.counted: bool = False
         self.head_down: bool = False
         self.head_position: str = ''
+        self.min_duration: float = 1.5
+        self.grace_period: float = 0.25
 
     def check_head_down(self, head_distances: dict) -> Tuple[bool, str]:
         nose_mouth_distance = head_distances['nose_mouth_distance']
@@ -37,17 +41,23 @@ class PitchDetection(Detector):
         return self.head_down, self.head_position
 
     def detect(self, head_down: bool) -> Tuple[bool, float]:
-        if head_down and not self.flag:
-            self.start_time = time.time()
-            self.flag = True
-        elif not head_down and self.flag:
-            self.end_time = time.time()
-            pitch_duration = round(self.end_time - self.start_time, 0)
-            self.flag = False
-            if pitch_duration >= 3.0:
-                self.start_time = 0
-                self.end_time = 0
-                return True, pitch_duration
+        now = time.time()
+        if head_down:
+            self.last_seen_time = now
+            if not self.flag:
+                self.start_time = now
+                self.flag = True
+                self.counted = False
+            elif not self.counted:
+                elapsed = now - self.start_time
+                if elapsed >= self.min_duration:
+                    self.counted = True
+                    return True, round(elapsed, 2)
+        elif self.flag:
+            if (now - self.last_seen_time) >= self.grace_period:
+                self.flag = False
+                self.counted = False
+                self.start_time = 0.0
         return False, 0.0
 
 
@@ -100,18 +110,12 @@ class PitchEstimator(DrowsinessProcessor):
         if is_pitch:
             self.pitch_counter.increment(duration_pitch)
 
-        if is_pitch:
-            pitch_data = {
-                "pitch_count": self.pitch_counter.pitch_count,
-                "pitch_durations": self.pitch_counter.get_durations(),
-                "head_down": head_down,
-                "pitch_report": True
-            }
-
-            return self.pitch_report_generator.generate_report(pitch_data)
-
         return {
-            'pitch_count': f'Counting pitches...',
-            'pitch_report': False,
-            'head_down': head_down
+            'pitch_count': self.pitch_counter.pitch_count,
+            'pitch_durations': self.pitch_counter.get_durations(),
+            'pitch_report': is_pitch,
+            'pitch_event': is_pitch,
+            'pitch_event_duration': duration_pitch,
+            'head_down': head_down,
+            'head_position': head_position,
         }

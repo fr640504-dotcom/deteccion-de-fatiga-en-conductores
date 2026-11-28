@@ -7,12 +7,12 @@ from gui.pages.drowsiness_page import Drowsiness
 class MainApp:
     def __init__(self, page: Page):
         self.page = page
-        self.page.title = "Educare ia"
+        self.page.title = "Educare IA - Detección de Somnolencia"
         self.page.bgcolor = "#fffffe"
-        self.page.window.resizable = False
+        self.page.window.resizable = True
         self.page.padding = 0
-        self.page.window.width = 1920
-        self.page.window.height = 1080
+        self.page.window.width = 1366
+        self.page.window.height = 768
         self.page.vertical_alignment = "center"
         self.page.horizontal_alignment = "center"
 
@@ -31,7 +31,7 @@ class MainApp:
         self.drowsiness_page = Drowsiness(page)
 
         self.page.on_route_change = self.route_change
-        self.page.go("/")
+        self.page.go("/drowsiness_page")
 
     def route_change(self, route):
         self.page.views.clear()

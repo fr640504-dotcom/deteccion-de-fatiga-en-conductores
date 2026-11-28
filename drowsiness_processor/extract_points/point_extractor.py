@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 from typing import Tuple
 import logging as log
@@ -15,9 +16,12 @@ class PointsExtractor:
         self.hands = HandsProcessor()
 
     def process(self, face_image: np.ndarray) -> Tuple[dict, bool, np.ndarray]:
-        face_points, mesh_success, draw_sketch = self.face_mesh.process(face_image, draw=True)
+        rgb_image = cv2.cvtColor(face_image, cv2.COLOR_BGR2RGB)
+        rgb_image.flags.writeable = False
+        face_points, mesh_success, draw_sketch = self.face_mesh.process(face_image, draw=True, rgb_image=rgb_image)
         if mesh_success:
-            hands_points, hands_success, draw_sketch = self.hands.process(face_image, draw_sketch, draw=True)
+            hands_points, hands_success, draw_sketch = self.hands.process(face_image, draw_sketch, draw=True,
+                                                                          rgb_image=rgb_image)
             if hands_success:
                 merged_points = self.merge_points(face_points, hands_points)
                 #logger.info(

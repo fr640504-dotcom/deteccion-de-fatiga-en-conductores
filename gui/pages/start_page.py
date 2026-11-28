@@ -17,7 +17,7 @@ class Start:
 
     def main(self):
         welcome_button = ElevatedButton(
-            text="Welcome",
+            text="Bienvenido",
             on_click=self.start,
             bgcolor='#2a2a2a',
             color='#FFFFFF',

@@ -14,8 +14,10 @@ class FaceMeshInference:
             min_tracking_confidence=min_tracking_confidence
         )
 
-    def process(self, image: np.ndarray) -> Tuple[bool, Any]:
-        rgb_image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+    def process(self, image: np.ndarray, rgb_image: np.ndarray = None) -> Tuple[bool, Any]:
+        if rgb_image is None:
+            rgb_image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+            rgb_image.flags.writeable = False
         face_mesh = self.face_mesh.process(rgb_image)
         return bool(face_mesh.multi_face_landmarks), face_mesh
 
@@ -98,12 +100,11 @@ class FaceMeshProcessor:
         self.extractor = FaceMeshExtractor()
         self.drawer = FaceMeshDrawer()
 
-    def process(self, face_image: np.ndarray, draw: bool = True) -> Tuple[dict, bool, np.ndarray]:
+    def process(self, face_image: np.ndarray, draw: bool = True, rgb_image: np.ndarray = None) -> Tuple[dict, bool, np.ndarray]:
         h, w, _ = face_image.shape
-        sketch = np.zeros((h, w, 3), dtype=np.uint8)
-        success, face_mesh_info = self.inference.process(face_image)
+        success, face_mesh_info = self.inference.process(face_image, rgb_image=rgb_image)
         if not success:
-            return {}, success, sketch
+            return {}, success, np.zeros((h, w, 3), dtype=np.uint8)
 
         face_points = self.extractor.extract_points(face_image, face_mesh_info)
         points = {
@@ -116,4 +117,4 @@ class FaceMeshProcessor:
             sketch = self.drawer.draw_sketch(face_image, face_mesh_info)
             return points, success, sketch
 
-        return points, success, sketch
+        return points, success, np.zeros((h, w, 3), dtype=np.uint8)
